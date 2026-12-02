@@ -517,6 +517,73 @@ Before applying migration 003 to a real environment:
 
 ---
 
+## Migration 003 — Final Security Verification (2026-12-02)
+
+This section records the final verification results supplied by the user for Migration 003. OpenCode did not connect to Supabase, execute SQL, apply the migration, or run the rollback while producing this documentation update. The results below are separated into OpenCode's static SQL review and the user-supplied live Supabase verification.
+
+### Static SQL review (performed by OpenCode)
+
+| Check | Verdict | Notes |
+|---|---:|---|
+| Migration 003 creates 9 policies for `profiles`, `shops`, and `shop_members` | PASS | Policy names, commands, roles, `USING`, and `WITH CHECK` clauses were read from `database/migrations/003_shopmate_rls_policies.sql`. |
+| Migration 003 creates 3 helper functions | PASS | `shopmate_is_shop_member(UUID)`, `shopmate_is_shop_owner(UUID)`, and `shopmate_protect_cashier_identity()` are defined in the migration. |
+| Cashier identity protection trigger is created enabled | PASS | `shopmate_protect_cashier_identity` is created with `CREATE TRIGGER`; the SQL contains no `DISABLE` clause. |
+| Migration 003 requires RLS before apply | PASS | The preflight block checks `relrowsecurity` for `profiles`, `shops`, and `shop_members` before creating policies. |
+| Rollback removes only Migration 003 objects | PASS | `database/rollbacks/003_shopmate_rls_policies_rollback.sql` drops only the 9 `shopmate_*` policies, the `shopmate_protect_cashier_identity` trigger, and the 3 Migration 003 functions. It does not disable RLS, modify tables/constraints/indexes, or reference Migration 001/002 objects. |
+| Rollback dependency safety | PASS | Drops use `IF EXISTS`, no `CASCADE`, and policies are dropped before helper functions. The rollback was not executed. |
+
+### Live Supabase verification (results supplied by the user)
+
+| Check | Supplied result | Verdict |
+|---|---|---:|
+| RLS on `public.profiles` | Enabled | PASS |
+| RLS on `public.shops` | Enabled | PASS |
+| RLS on `public.shop_members` | Enabled | PASS |
+| 9 expected RLS policies | All 9 exist | PASS |
+| Live policy `USING` / `WITH CHECK` expressions | Match the Migration 003 SQL | PASS |
+| `public.shopmate_is_shop_member(UUID)` | Owner `postgres`; `SECURITY DEFINER` enabled | PASS |
+| `public.shopmate_is_shop_owner(UUID)` | Owner `postgres`; `SECURITY DEFINER` enabled | PASS |
+| `public.shopmate_protect_cashier_identity()` | Owner `postgres`; `SECURITY DEFINER` enabled | PASS |
+| Both policy helpers | Empty `search_path`; `row_security=off`; `EXECUTE` granted only to `authenticated` apart from `postgres` ownership | PASS |
+| Trigger function | Empty `search_path`; no direct `EXECUTE` grant to `PUBLIC`, `anon`, `authenticated`, or `service_role` | PASS |
+| `shopmate_protect_cashier_identity` trigger | Exists on `public.shop_members`; enabled (`tgenabled = 'O'`) | PASS |
+| Migration history table | Not found; historical application time cannot be confirmed | NOT VERIFIED |
+
+The 9 policies covered by the supplied live policy-expression verification are:
+
+| Table | Policy | Command |
+|---|---|---|
+| `profiles` | `shopmate_profiles_select_own` | SELECT |
+| `profiles` | `shopmate_profiles_update_own` | UPDATE |
+| `shops` | `shopmate_shops_select_member` | SELECT |
+| `shops` | `shopmate_shops_insert_owner` | INSERT |
+| `shops` | `shopmate_shops_update_owner` | UPDATE |
+| `shop_members` | `shopmate_shop_members_select_member` | SELECT |
+| `shop_members` | `shopmate_shop_members_insert_owner_cashier` | INSERT |
+| `shop_members` | `shopmate_shop_members_update_owner_cashier` | UPDATE |
+| `shop_members` | `shopmate_shop_members_delete_owner_cashier` | DELETE |
+
+No differences between the live policy expressions and the Migration 003 SQL were reported in the supplied results.
+
+### Final verification disposition
+
+- **Migration 003 database state:** PASS, based on the user-supplied live Supabase verification results.
+- **Migration 003 rollback scope:** PASS by static SQL review only; rollback was not executed by OpenCode.
+- **Migration history:** NOT VERIFIED; the migration history table was not found, so the historical application time cannot be confirmed.
+- **OpenCode database actions:** None. No Supabase connection, SQL execution, migration application, or rollback execution occurred during this documentation update.
+
+### Remaining limitations and risks
+
+1. **Live verification results are user-supplied.** OpenCode did not independently execute the verification queries or connect to Supabase.
+2. **Migration history remains unconfirmed.** A migration history table was not found, so the exact time Migration 003 was applied cannot be established from the supplied results.
+3. **Functional access behavior remains untested by OpenCode.** The plan in section 7 is still prospective; no owner, cashier, unrelated-user, anonymous, or `service_role` request was executed by OpenCode.
+4. **`service_role` bypasses RLS by design.** The service-role key must remain backend-only and must never be exposed to the mobile client.
+5. **Table-level grants were not changed by Migration 003.** Commands not governed by RLS, such as `TRUNCATE`, `REFERENCES`, and `TRIGGER`, were not hardened by this migration.
+6. **Owner transfer and shop deletion remain backend-only.** Clients are not granted owner-transfer or shop-deletion paths by Migration 003.
+7. **Profiles remain self-only.** Coworker profile reads are not provided by the current policies.
+
+---
+
 ## Appendix A — Migration and rollback file index
 
 | Type | Path |
